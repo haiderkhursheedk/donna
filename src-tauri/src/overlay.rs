@@ -94,7 +94,7 @@ pub fn place(window: &WebviewWindow, mode: Mode, activate: bool) -> Result<(), S
     let (width, height) = match mode {
         Mode::Idle => (42, 10),
         Mode::Inbox => (416, 378),
-        Mode::Capture => (416, 448),
+        Mode::Capture => (416, 376),
         Mode::Reminder => (416, 222),
     };
     let scale = monitor.scale_factor();

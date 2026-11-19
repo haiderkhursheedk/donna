@@ -10,6 +10,7 @@ const inboxDateFormat = new Intl.DateTimeFormat(undefined, {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 });
 const categories = { work: 'Work', personal: 'Personal', other: 'Other' };
+const POINTER_LEAVE_GRACE_MS = 220;
 
 const icons = {
   inbox: 'M3 10l3-5h8l3 5v5H3z M3 10h4l1.2 2h3.6l1.2-2h4',
@@ -55,9 +56,11 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState(null);
   const [voicePending, setVoicePending] = useState(false);
+  const [pointerAway, setPointerAway] = useState(false);
   const input = useRef(null);
   const heading = useRef(null);
   const pill = useRef(null);
+  const panel = useRef(null);
   const draft = useRef({ text: '', editing: false });
   const parkedEdit = useRef(null);
   const quietUntil = useRef(0);
@@ -133,12 +136,13 @@ function App() {
     return () => {
       clearInterval(ticker);
       for (const subscription of subscriptions) {
-        subscription.then((unlisten) => unlisten()).catch(() => {});
+        subscription.then((unlisten) => unlisten()).catch(() => { });
       }
     };
   }, []);
 
   useEffect(() => {
+    setPointerAway(false);
     if (focusMode) return;
     let current = true;
     const target = view.mode;
@@ -147,12 +151,38 @@ function App() {
       if (!current) return;
       if (target === 'capture') input.current?.focus();
       if (target === 'inbox' && activate) heading.current?.focus();
+      if (target === 'inbox' && view.passive && !panel.current?.matches(':hover')) {
+        setPointerAway(true);
+      }
       if (target === 'idle' && document.hasFocus()) pill.current?.focus();
     }).catch((error) => {
       if (current) setFeedback(String(error));
     });
     return () => { current = false; };
   }, [view, focusMode]);
+
+  useEffect(() => {
+    if (mode === 'idle' || focusMode || !pointerAway) return;
+    let current = true;
+    let timer;
+    async function checkPointer() {
+      const inside = await invoke('pointer_over_notch').catch(() => panel.current?.matches(':hover'));
+      if (!current) return;
+      if (!inside) {
+        dismissOutside();
+      } else if (panel.current?.matches(':hover')) {
+        setPointerAway(false);
+      } else {
+        // A native dropdown may extend past the panel. Keep watching until it closes.
+        timer = setTimeout(checkPointer, POINTER_LEAVE_GRACE_MS);
+      }
+    }
+    timer = setTimeout(checkPointer, POINTER_LEAVE_GRACE_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [view, mode, focusMode, pointerAway]);
 
   useEffect(() => {
     if (mode !== 'idle' || busy || focusMode || now < quietUntil.current) return;
@@ -297,15 +327,19 @@ function App() {
   }
 
   return (
-    <main className={'panel ' + mode + (view.animate ? ' panel-opening' : '')} onKeyDown={(event) => {
-      if (event.key === 'Escape') collapse();
-    }}>
+    <main
+      ref={panel}
+      className={'panel ' + mode + (view.animate ? ' panel-opening' : '')}
+      onPointerEnter={(event) => { if (event.pointerType === 'mouse') setPointerAway(false); }}
+      onPointerLeave={(event) => { if (event.pointerType === 'mouse') setPointerAway(true); }}
+      onKeyDown={(event) => { if (event.key === 'Escape') collapse(); }}
+    >
       <header className="panel-header">
         <div className="heading">
-          <span className="heading-icon"><Icon name={{ inbox: 'inbox', capture: 'new', reminder: 'bell' }[mode]} /></span>
+          {/* <span className="heading-icon"><Icon name={{ inbox: 'inbox', capture: 'new', reminder: 'bell' }[mode]} /></span> */}
           <div>
             <h1 tabIndex={-1} ref={heading}>{{
-              inbox: 'Follow-up inbox', capture: editing ? 'Edit commitment' : 'New commitment', reminder: 'Reminder',
+              inbox: 'donna', capture: editing ? 'Edit commitment' : 'New commitment', reminder: 'Reminder',
             }[mode]}</h1>
             {mode === 'inbox' && <p className="heading-detail" aria-live="polite">{visibleItems.length} pending</p>}
             {mode === 'reminder' && <p className="heading-detail due">Due now</p>}
@@ -358,44 +392,37 @@ function App() {
             <div className="empty"><Icon name="inbox" /><p>{filter === 'all' ? 'Your inbox is clear.' : 'No commitments in ' + categories[filter] + '.'}</p></div>
           )}
           {undo && undo.until > now && <div className="undo-row"><span role="status">Commitment completed</span><button type="button" className="secondary" disabled={busy} onClick={undoDone}>Undo</button></div>}
-          {shortcut && <footer className="inbox-footer"><span className="shortcut-hint">Capture selection <span><kbd>Ctrl</kbd> <kbd>F9</kbd></span></span></footer>}
+          {/* {shortcut && <footer className="inbox-footer"><span className="shortcut-hint">Capture selection <span><kbd>Ctrl</kbd> + <kbd>Shift</kbd></span></span></footer>} */}
         </>
       )}
 
       {mode === 'capture' && (
-        <form onSubmit={save}>
+        <form className="capture-form" onSubmit={save}>
           <div className="capture-label">
-            <label htmlFor="commitment">What do you need to follow up on?</label>
+            <label htmlFor="commitment">Commitment</label>
             <button type="button" className="secondary voice-input" onClick={voiceInput} disabled={busy || voicePending}
-              aria-label="Voice input with Windows Voice Typing" title="Windows Voice Typing (Win + H)"><Icon name="mic" /> Voice</button>
+              aria-label="Dictate with Windows online Voice Typing" title="Windows online Voice Typing"><Icon name="mic" /></button>
           </div>
           <textarea id="commitment" maxLength={1000} ref={input} value={text} onChange={(event) => setText(event.target.value)}
-            placeholder="Send the revised deck to Priya" />
-          {selection ? (
+            placeholder="What do you need to do?" />
+          {selection && (
             <button className="use-selection secondary" type="button" disabled={busy} onClick={() => useSelection(selection)}>
               Use captured selection
             </button>
-          ) : (
-            <small className="capture-help">Voice uses Windows online speech recognition.</small>
           )}
-          <div className="capture-category">
-            <label htmlFor="commitment-category">Category</label>
-            <select id="commitment-category" value={draftCategory} onChange={(event) => setCategory(event.target.value)}>
-              {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+          <div className="capture-options">
+            <label htmlFor="commitment-time">Remind me
+              <select id="commitment-time" value={time} onChange={(event) => setTime(event.target.value)}>
+                {editing && <option value="existing">Keep current time</option>}
+                {reminderChoices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label htmlFor="commitment-category">Category
+              <select id="commitment-category" value={draftCategory} onChange={(event) => setCategory(event.target.value)}>
+                {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
           </div>
-          <fieldset className="time-picker">
-            <legend>Remind me</legend>
-            <div className="time-options">
-              {(editing ? [['existing', 'Keep time'], ...reminderChoices] : reminderChoices).map(([value, label]) => (
-                <label key={value} className="time-choice">
-                  <input type="radio" name="reminder-time" value={value} checked={time === value}
-                    onChange={() => setTime(value)} aria-label={value === 'tomorrow' ? 'Tomorrow at 9 AM' : label} />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
           {time === 'custom' && (
             <input aria-label="Custom reminder date and time" type="datetime-local" value={custom}
               onChange={(event) => setCustom(event.target.value)} />
@@ -403,7 +430,7 @@ function App() {
           {time === 'custom' && custom && custom === suggested && <small className="capture-help">Suggested: {dateFormat.format(new Date(suggested))}. Check the time before saving.</small>}
           {time === 'existing' && editing && <small className="capture-help">Current reminder: {dateFormat.format(editing.dueAt)}</small>}
           <div className="actions">
-            <button type="submit" className="primary" disabled={busy || !!loadError}><Icon name="bell" /> {editing ? 'Save changes' : 'Save reminder'}</button>
+            <button type="submit" className="primary" disabled={busy || !!loadError}>{editing ? 'Save changes' : 'Save'}</button>
             <button type="button" className="secondary" disabled={busy} onClick={() => {
               if (editing) clearDraft();
               open('inbox');

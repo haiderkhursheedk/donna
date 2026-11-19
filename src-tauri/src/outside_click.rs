@@ -1,10 +1,10 @@
 use std::cell::RefCell;
 use tauri::{Emitter, WebviewWindow};
 use windows::Win32::{
-    Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
     System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::{
-        CallNextHookEx, GetAncestor, IsWindowVisible, SetWindowsHookExW, UnhookWindowsHookEx,
+        CallNextHookEx, GetAncestor, GetCursorPos, IsWindowVisible, SetWindowsHookExW, UnhookWindowsHookEx,
         WindowFromPoint, GA_ROOT, GA_ROOTOWNER, HC_ACTION, HHOOK, MSLLHOOKSTRUCT, WH_MOUSE_LL,
         WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
     },
@@ -44,6 +44,21 @@ pub fn watch(window: &WebviewWindow, expanded: bool) -> Result<(), String> {
     Ok(())
 }
 
+pub fn cursor_over(window: &WebviewWindow) -> Result<bool, String> {
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point) }.map_err(|error| error.to_string())?;
+    Ok(point_is_inside(hwnd, point))
+}
+
+fn point_is_inside(hwnd: HWND, point: POINT) -> bool {
+    let target = unsafe { WindowFromPoint(point) };
+    // WebView children and owned popups are part of the notch.
+    target == hwnd || (!target.0.is_null() && unsafe {
+        GetAncestor(target, GA_ROOT) == hwnd || GetAncestor(target, GA_ROOTOWNER) == hwnd
+    })
+}
+
 unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32
         && matches!(message.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN)
@@ -56,13 +71,7 @@ unsafe extern "system" fn mouse(code: i32, message: WPARAM, data: LPARAM) -> LRE
             if !unsafe { IsWindowVisible(watch.hwnd) }.as_bool() {
                 return None;
             }
-            let target = unsafe { WindowFromPoint(point) };
-            // Treat WebView children and owned popups, such as the date picker, as inside.
-            let inside = target == watch.hwnd || (!target.0.is_null() && unsafe {
-                GetAncestor(target, GA_ROOT) == watch.hwnd
-                    || GetAncestor(target, GA_ROOTOWNER) == watch.hwnd
-            });
-            (!inside).then(|| watch.window.clone())
+            (!point_is_inside(watch.hwnd, point)).then(|| watch.window.clone())
         });
         if let Some(window) = window {
             let event_window = window.clone();

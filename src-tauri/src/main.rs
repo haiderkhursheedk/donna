@@ -2,6 +2,8 @@
 
 #[cfg(windows)]
 mod outside_click;
+#[cfg(windows)]
+mod capture_shortcut;
 mod overlay;
 mod selection;
 mod store;
@@ -14,9 +16,6 @@ use tauri::{
     tray::TrayIconBuilder,
     Emitter, Manager, State, WebviewWindow,
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-
-const CAPTURE_SHORTCUT: &str = "Ctrl+F9";
 
 struct AppState {
     store: Mutex<Result<Store, String>>,
@@ -115,6 +114,17 @@ fn set_notch(window: WebviewWindow, mode: overlay::Mode, activate: bool) -> Resu
 }
 
 #[tauri::command]
+fn pointer_over_notch(window: WebviewWindow) -> Result<bool, String> {
+    #[cfg(windows)]
+    return outside_click::cursor_over(&window);
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 fn start_voice_typing(window: WebviewWindow) -> Result<(), String> {
     overlay::start_voice_typing(&window)
 }
@@ -124,22 +134,17 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             let _ = app.emit_to("notch", "notch-action", "inbox");
         }))
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _, event| {
-                    if event.state() == ShortcutState::Pressed && !overlay::focus_mode() {
-                        selection::capture(app.clone());
-                    }
-                })
-                .build(),
-        )
         .setup(|app| {
             let storage = app.path().app_local_data_dir().map_err(|error| error.to_string())
                 .and_then(|path| Store::open(path.join("commitments.json"))
                     .map_err(|error| format!("Could not open the local inbox: {error}")));
+            #[cfg(windows)]
+            let shortcut_available = capture_shortcut::install(app.handle()).is_ok();
+            #[cfg(not(windows))]
+            let shortcut_available = false;
             app.manage(AppState {
                 store: Mutex::new(storage),
-                shortcut_available: app.global_shortcut().register(CAPTURE_SHORTCUT).is_ok(),
+                shortcut_available,
             });
 
             let inbox = MenuItem::with_id(app, "inbox", "Open inbox", true, None::<&str>)?;
@@ -165,7 +170,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             load_inbox, save_commitment, edit_commitment, resolve_commitment, undo_completion,
-            set_notch, start_voice_typing
+            set_notch, pointer_over_notch, start_voice_typing
         ])
         .run(tauri::generate_context!())
         .expect("could not start Nudge Notch");

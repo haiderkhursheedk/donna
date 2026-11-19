@@ -13,12 +13,12 @@ To create a Windows installer, run **npm run tauri build**. Tauri writes the NSI
 
 ## Try a reminder
 
-1. Hover over or click the pill to open the **Follow-up Inbox**. Use **All**, **Work**, **Personal**, or **Other** to filter the checklist. Choose **+** to create a commitment, or click the circle beside a commitment to complete it. Click elsewhere to collapse any open view. A draft stays available when you reopen the form or edit the same reminder.
-2. Select a passage in another app and press **Ctrl + F9**. When the app exposes the selection to Windows, Nudge fills the capture form. A phrase such as **Send the deck tomorrow at 4** also suggests a time for you to review. If nothing comes through, copy and paste the text or choose **+ New** to type it directly.
-3. Select **1 min**, then **Save reminder**. The capture form collapses after saving.
+1. Hover over or click the pill to open the **Follow-up Inbox**. Use **All**, **Work**, **Personal**, or **Other** to filter the checklist. Choose **+** to create a commitment, or click the circle beside a commitment to complete it. Move the mouse off the panel or click elsewhere to collapse the notch. A draft stays available when you reopen the form or edit the same reminder.
+2. Select a passage in another app, press **Ctrl + Shift** by themselves, then release both keys. When the app exposes the selection to Windows, Nudge fills the capture form. A phrase such as **Send the deck tomorrow at 4** also suggests a time for you to review. If nothing comes through, copy and paste the text or choose **+ New** to type it directly.
+3. Choose a reminder time and category, then select **Save**. The capture form collapses after saving.
 4. The notch expands when the reminder is due. Choose **Done**, **Snooze 15 min**, or collapse it to hide the item for one minute. Use **Edit** in the inbox to change a commitment or reschedule it, and **Undo** within 10 seconds to restore the last completed item.
 
-Choose **Voice** in the commitment form to open Windows Voice Typing. Windows uses online speech recognition and enters the text at the cursor. Review it before saving.
+Choose the microphone button in the commitment form to open Windows Voice Typing. Windows uses online speech recognition and enters the text at the cursor. Review it before saving.
 
 The notch hides automatically while a foreground app fills a monitor, and due reminders wait until you exit full-screen mode.
 
